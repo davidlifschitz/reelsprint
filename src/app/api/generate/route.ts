@@ -1,6 +1,26 @@
 import { NextResponse } from "next/server";
 import { BusinessProfile, createPromoPack } from "@/lib/generator";
 
+type ResponsesApiOutput = {
+  output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+};
+
+// The raw /v1/responses JSON has no top-level `output_text` (that is an SDK
+// convenience getter); the text lives in output[].content[] parts.
+function extractOutputText(data: ResponsesApiOutput): string | undefined {
+  const text = (data.output ?? [])
+    .filter((item) => item.type === "message")
+    .flatMap((item) => item.content ?? [])
+    .filter((part) => part.type === "output_text" && typeof part.text === "string")
+    .map((part) => part.text)
+    .join("")
+    .trim()
+    // Models often wrap "JSON only" answers in a ```json fence.
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "");
+  return text || undefined;
+}
+
 async function generateWithOpenAI(profile: BusinessProfile) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return null;
@@ -30,7 +50,7 @@ async function generateWithOpenAI(profile: BusinessProfile) {
 
   if (!response.ok) return null;
   const data = await response.json();
-  const text = data.output_text as string | undefined;
+  const text = extractOutputText(data);
   if (!text) return null;
 
   try {
